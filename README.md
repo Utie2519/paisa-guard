@@ -50,7 +50,7 @@ attributable to exactly one mistake.
 |---|---------|----------------------------|
 | **E1** | Shuffled split | Card fraud arrives in bursts. Shuffle, and half a burst trains the model while the other half tests it. |
 | **E1b** | Shuffled *whole file* | The textbook version. Has no honest comparison left by construction — nothing is held out. |
-| **E2** | Duplicate rows kept | 1,081 redundant copies exist. Under a shuffle they straddle the boundary and part of the test score is memorisation. |
+| **E2** | Duplicate rows kept | 9,144 redundant copies exist, but only 32 of them are fraud rows — which is why the measured effect is small. See the table. |
 | **E3** | Raw `Time` as a feature | `Time` is "seconds since the first row of this file" — a row index wearing a unit. There is no second 40,000 of next Tuesday. |
 | **E4** | SMOTE before splitting | Synthetic minority rows interpolate between neighbours, so test rows get built out of train rows. |
 | **E5** | Scaler fitted before splitting | The transform applied to day 1 encodes day 2's mean and variance. Small, undisclosed, still wrong. |

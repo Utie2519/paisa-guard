@@ -73,7 +73,12 @@ statistics, so its PSI column is approximate.
 ## What was measured, and how
 
 - Split: chronological. Train = hours 0–16.8, validation = 16.8–24, test = day 2.
-- Duplicates (1,081 redundant copies in the real file) removed before splitting.
+- Duplicates removed before splitting: 9,144 redundant copies across 5,149
+  distinct patterns, of which only 32 are fraud rows. Note this counts rows
+  identical in `V1..V28` and `Amount` while *ignoring* `Time`; counting `Time`
+  too gives the commonly quoted figure of 1,081. The looser definition is the
+  right one here, because the same transaction pattern at a different second is
+  still the same pattern as far as the model is concerned.
 - Raw `Time` excluded from the feature set; time *of day* retained.
 - All preprocessing fitted inside the training fold via a `Pipeline`.
 - Threshold chosen on validation under the cost model, then frozen.

@@ -333,6 +333,97 @@ def main() -> int:
     return 0
 
 
+def _verdicts(frame: pd.DataFrame) -> str:
+    """Write the conclusions from the measurements, not from expectation.
+
+    The prose below this table used to assert that every leak inflates the
+    headline. On the real dataset two of them barely move it, so a hard-coded
+    story would be contradicted by the table directly above it. This function
+    reads the numbers and says what they support -- including "nothing".
+    """
+    lines = []
+    honest_row = frame.loc[frame.experiment == "E0"]
+    honest = float(honest_row["reported_pr_auc"].iloc[0]) if len(honest_row) else float("nan")
+
+    material, modest, nil, worse, backwards = [], [], [], [], []
+
+    for _, r in frame.iterrows():
+        if r["experiment"] == "E0" or pd.isna(r["inflation"]):
+            continue
+        infl = float(r["inflation"])
+        name = f"**{r['experiment']}** (`{r['setup']}`) {infl:+.4f}"
+
+        # Is the gap bigger than this setup's own seed-to-seed spread?
+        lo, hi = r.get("reported_pr_auc_min"), r.get("reported_pr_auc_max")
+        band = float(hi - lo) if pd.notna(lo) and pd.notna(hi) else 0.0
+        if band and abs(infl) < band:
+            name += f" — but its seed band spans {band:.3f}, so this is inside the noise"
+
+        # Sign matters. A negative gap means the setup reported LESS than the
+        # model truly achieves, which is not a leakage signature at all -- it
+        # is usually a smaller or easier test split, or noise.
+        if infl < 0:
+            backwards.append(name)
+        elif infl >= 0.05:
+            material.append(name)
+        elif infl >= 0.01:
+            modest.append(name)
+        else:
+            nil.append(name)
+
+        true_pr = r.get("true_pr_auc")
+        if pd.notna(true_pr) and float(true_pr) < honest - 0.01:
+            worse.append(
+                f"**{r['experiment']}** (`{r['setup']}`): true {float(true_pr):.4f} "
+                f"against an honest {honest:.4f}"
+            )
+
+    if material:
+        lines += ["**Materially inflated the headline** (0.05 PR-AUC or more):", ""]
+        lines += [f"- {m}" for m in material] + [""]
+    if modest:
+        lines += ["**Moved it modestly** (0.01 to 0.05):", ""]
+        lines += [f"- {m}" for m in modest] + [""]
+    if nil:
+        lines += ["**Did not measurably move it** (under 0.01 on this data):", ""]
+        lines += [f"- {m}" for m in nil] + [""]
+        lines += [
+            "That is a real finding, not a gap in the study. A mechanism that is a",
+            "genuine hazard in general can still fail to bite on a particular dataset,",
+            "and reporting it as though it bit would be the same sin the rest of this",
+            "file is about.",
+            "",
+        ]
+    if backwards:
+        lines += [
+            "**Reported *lower* than the truth** — the opposite of a leak signature:",
+            "",
+        ]
+        lines += [f"- {b}" for b in backwards]
+        lines += [
+            "",
+            "A negative gap does not mean the setup is safe. It means its own test split",
+            "happened to be harder, smaller or luckier than the reference, which is its",
+            "own argument against trusting a number produced that way.",
+            "",
+        ]
+    if worse:
+        lines += [
+            "**Made the model genuinely worse, not just the number prettier:**",
+            "",
+        ]
+        lines += [f"- {w}" for w in worse]
+        lines += [
+            "",
+            "This is the case worth understanding. The leak does not merely flatter the",
+            "score — the model trained under it is *actually less able* to catch fraud on",
+            "unseen data than the honest one. You pay twice: a number you cannot trust,",
+            "and a worse model behind it.",
+            "",
+        ]
+    return "\n".join(lines).rstrip()
+
+
 def _write_markdown(frame, dup, pool, reference, elapsed) -> None:
     def g(exp, col, default=float("nan")):
         hit = frame.loc[frame.experiment == exp, col]
@@ -413,7 +504,16 @@ def _write_markdown(frame, dup, pool, reference, elapsed) -> None:
 
     lines += [
         "",
+        "## What the measurements actually showed",
+        "",
+        _verdicts(frame),
+        "",
         "## Why each one is wrong",
+        "",
+        "These are the *mechanisms*. Whether each one actually bites on this dataset is",
+        "the section above, which is generated from the numbers rather than written in",
+        "advance — three of these mechanisms are real and well documented in the",
+        "literature, and on this particular data only some of them move the headline.",
         "",
         "**E1 — shuffled split.** Card fraud arrives in bursts: one compromised merchant,",
         "or one card-testing script, produces a cluster of similar transactions within",

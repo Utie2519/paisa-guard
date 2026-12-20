@@ -87,7 +87,7 @@ def build(n_rows: int = 60_000, fraud_rate: float = 0.002, seed: int = 0) -> pd.
     frame["Amount"] = amount
     frame["Class"] = y
 
-    # Inject exact duplicates, mirroring the ~1,081 redundant copies in the
+    # Inject exact duplicates, mirroring the 9,144 redundant copies in the
     # real file (a higher share here so a small fixture still exercises it).
     n_dupes = int(0.01 * len(frame))
     dupe_rows = frame.sample(n=n_dupes, random_state=seed).copy()

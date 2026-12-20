@@ -130,11 +130,13 @@ def build_logistic(class_weight: str | None = "balanced") -> Pipeline:
             ("scale", StandardScaler()),
             (
                 "clf",
+                # No n_jobs: scikit-learn removed it from LogisticRegression
+                # (it only ever applied to the ovr multinomial path, which is
+                # gone). Passing it raises TypeError on >=1.10.
                 LogisticRegression(
                     max_iter=2000,
                     class_weight=class_weight,
                     random_state=RANDOM_STATE,
-                    n_jobs=None,
                 ),
             ),
         ]
