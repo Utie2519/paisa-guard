@@ -1,0 +1,12 @@
+# Render.com free tier. Note: free instances sleep after ~15 minutes idle and
+# take 30-60 s to wake. Flagged in the README as the brief asks.
+services:
+  - type: web
+    name: paisa-guard
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: streamlit run app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"

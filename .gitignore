@@ -1,13 +1,18 @@
-# data is downloaded, never committed (see scripts/download_data.py)
+# The dataset is downloaded, never committed (scripts/download_data.py).
+# ~144 MB as CSV, ~70 MB as parquet. This is the "do not commit large
+# datasets" rule in the brief.
 data/*
 !data/.gitkeep
-# model artifacts are rebuilt by scripts/train.py
-artifacts/*
-!artifacts/.gitkeep
-# generated reports are rebuilt by scripts/evaluate.py, but we DO commit the
-# markdown tables so the README numbers are reviewable without running anything
-reports/*.csv
-reports/*.pkl
+
+# Model artifacts ARE committed, on purpose. Together they are under 1 MB
+# (model 128 KB, metadata 12 KB, demo sample 672 KB) and the deployed app
+# cannot start without them -- a free host would otherwise have to download
+# 144 MB and retrain on boot, which blows the 60-second load requirement in
+# the brief. They are rebuilt by `python scripts/train.py`.
+#
+# The line between the two: raw data is big and re-downloadable, artifacts are
+# small and are what the demo actually serves.
+
 __pycache__/
 *.py[cod]
 .venv/
@@ -15,3 +20,4 @@ venv/
 .ipynb_checkpoints/
 .DS_Store
 .streamlit/secrets.toml
+.pytest_cache/

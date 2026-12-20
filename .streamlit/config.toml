@@ -1,7 +1,5 @@
-[server]
-headless = true
-enableCORS = false
-
+# Streamlit Community Cloud sets host/port itself; keep this file to styling
+# plus the one setting that matters for a phone.
 [theme]
 base = "light"
 primaryColor = "#1f6feb"
@@ -9,3 +7,6 @@ backgroundColor = "#ffffff"
 secondaryBackgroundColor = "#f3f5f9"
 textColor = "#14181f"
 font = "sans serif"
+
+[browser]
+gatherUsageStats = false
