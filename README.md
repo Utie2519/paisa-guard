@@ -73,14 +73,12 @@ held out chronologically and scored **once**. Thresholds were chosen on the
 validation slice (end of day 1) and frozen before test was touched.
 
 <!-- RESULTS_TABLE_START -->
-> ⚠️ **Generated from the synthetic fixture, not the real dataset.** These numbers only show that the pipeline runs. Rebuild with `python scripts/download_data.py && python scripts/train.py`.
-
 | Model | Role | PR-AUC | 95% CI | Recall @0.1% FPR | ECE |
 |-------|------|--------|--------|------------------|-----|
-| `logistic` | baseline | **0.9682** | 0.941–0.992 | 0.951 | 0.0009 |
-| `gbdt` | **shipped** | **0.6528** | 0.552–0.747 | 0.573 | 0.0020 |
-| `rule_amount` | baseline | **0.0083** | 0.004–0.022 | 0.024 | 0.0024 |
-| `isolation_forest` | baseline | **0.0014** | 0.001–0.002 | 0.000 | 0.0080 |
+| `gbdt` | **shipped** | **0.7434** | 0.681–0.805 | 0.771 | 0.0006 |
+| `logistic` | baseline | **0.5392** | 0.465–0.613 | 0.677 | 0.0006 |
+| `isolation_forest` | baseline | **0.0972** | 0.067–0.141 | 0.149 | 0.0021 |
+| `rule_amount` | baseline | **0.0018** | 0.001–0.003 | 0.000 | 0.0009 |
 <!-- RESULTS_TABLE_END -->
 
 Baselines, as the brief requires at least two:
@@ -172,18 +170,37 @@ repeated over multiple seeds and reported as mean [min–max], because a leakage
 table whose rows cannot be told apart from resampling noise proves nothing. The
 bands are printed next to the means for exactly that reason.
 
-**6. Reason codes are occlusion, not SHAP.** Single-feature occlusion against
+**6. A test accused the cost model of being backwards. The test was wrong.**
+On the first real-data run the slider test failed with a specific and alarming
+message: raising the false-positive cost 100x had *lowered* the recommended
+threshold, "the cost model has its sign backwards". It had not. When the cost
+model was rescaled into euros the slider range was narrowed to 1-500, but the
+test still fed it 5000. Streamlit clamped the out-of-range value, the threshold
+moved the other way, and the test reported a bug that did not exist.
+
+Checked directly, `pick_threshold` is strictly monotone in the false-positive
+cost: at a cost of 1 it recommends a 0.85% threshold (12.5 flags per 1,000, 93%
+recall), and by a cost of 25 it has moved to 99.68% (1.3 flags per 1,000, 46%
+recall).
+
+The test now reads the slider's own `min` and `max` instead of hard-coding
+values, and asserts that each value actually landed before drawing any
+conclusion from it. A test that cannot see its own inputs apply can produce a
+confident, specific, false diagnosis, which is worse than having no test,
+because you act on it.
+
+**7. Reason codes are occlusion, not SHAP.** Single-feature occlusion against
 the training median: one batched predict call, exact rather than sampled, and
 explainable end to end. The cost is that it understates features that only
 matter jointly and the contributions do not sum to the prediction. For showing
 an analyst *a* reason that is a fair trade; for a regulatory adverse-action
 notice it is not, and the model card says so.
 
-**7. `cv="prefit"` was removed in scikit-learn 1.6.** Calibration now tries
+**8. `cv="prefit"` was removed in scikit-learn 1.6.** Calibration now tries
 `FrozenEstimator` and falls back, so the repo installs on whatever a free host
 resolves.
 
-**8. Not attempted.** No per-card velocity features — the dataset has no card
+**9. Not attempted.** No per-card velocity features — the dataset has no card
 identifier, so any such feature would have to be invented. No retraining
 trigger (the stretch goal): two days of data cannot demonstrate drift, so a
 trigger built on it would be theatre. The drift panel is labelled a sanity

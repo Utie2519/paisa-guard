@@ -68,15 +68,33 @@ def test_cost_slider_moves_the_threshold_the_right_way():
 
     fp_slider = at.slider[0]           # cost of blocking a genuine customer
 
-    fp_slider.set_value(50).run()
-    cheap = _best_threshold(at)
+    # Read the slider's own bounds rather than hard-coding numbers. An earlier
+    # version fed 5000 to a slider whose range had been narrowed to 1-500 while
+    # the cost model was rescaled into euros. Streamlit clamped the value, the
+    # threshold moved the other way, and this test reported that the cost model
+    # had its sign backwards. It did not. A test that cannot see its own inputs
+    # land can produce a confident, specific, false diagnosis.
+    lo, hi = int(fp_slider.min), int(fp_slider.max)
+    assert lo < hi, "false-positive cost slider has a degenerate range"
 
-    fp_slider.set_value(5000).run()
-    costly = _best_threshold(at)
+    def apply(value):
+        """Set the slider, and verify the value landed before using it."""
+        at.slider[0].set_value(value).run()
+        assert not at.exception, [str(e) for e in at.exception]
+        landed = at.slider[0].value
+        assert landed == value, (
+            f"slider did not take {value} (it reports {landed}); the value is "
+            f"probably outside [{at.slider[0].min}, {at.slider[0].max}]"
+        )
+        return _best_threshold(at)
+
+    cheap = apply(lo)
+    costly = apply(hi)
 
     assert costly >= cheap, (
-        f"raising the cost of a false positive 100x lowered the threshold "
-        f"from {cheap} to {costly}; the cost model has its sign backwards"
+        f"raising the cost of a false positive from {lo} to {hi} lowered the "
+        f"recommended threshold from {cheap} to {costly}; the cost model has "
+        f"its sign backwards"
     )
 
 
