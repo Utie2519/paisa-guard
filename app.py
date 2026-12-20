@@ -92,6 +92,16 @@ st.caption(
     "Trained on day 1 of the ULB card dataset, scored on day 2 — never on a shuffled split."
 )
 
+if meta.get("synthetic_fixture"):
+    st.error(
+        "**These numbers are not results.** This build was trained on the synthetic "
+        "fixture in `scripts/make_synthetic_fixture.py`, not the real dataset. The "
+        "fixture exists so the tests run offline; its numbers show only that the "
+        "pipeline executes. Rebuild with `python scripts/download_data.py && "
+        "python scripts/train.py`.",
+        icon="⚠️",
+    )
+
 head = meta["headline"]
 c1, c2, c3 = st.columns(3)
 c1.metric("PR-AUC (held-out)", f"{head['pr_auc']:.3f}",

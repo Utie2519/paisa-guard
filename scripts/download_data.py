@@ -107,6 +107,12 @@ def main() -> int:
     frame = _normalise(frame)
 
     frame.to_parquet(OUT_PARQUET, index=False)
+    # Real data: clear the synthetic marker so downstream output stops being
+    # stamped as a fixture run.
+    marker = DATA_DIR / ".synthetic"
+    if marker.exists():
+        marker.unlink()
+        print("[download] cleared the synthetic-data marker")
     n_fraud = int(frame["Class"].sum())
     print(
         f"[download] wrote {OUT_PARQUET}\n"

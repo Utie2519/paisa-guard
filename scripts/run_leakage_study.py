@@ -340,7 +340,10 @@ def _write_markdown(frame, dup, pool, reference, elapsed) -> None:
 
     honest = g("E0", "reported_pr_auc")
 
-    lines = [
+    lines = []
+    if D.is_synthetic():
+        lines += [D.SYNTHETIC_BANNER, ""]
+    lines += [
         "# The trap, measured",
         "",
         "## How this is set up",

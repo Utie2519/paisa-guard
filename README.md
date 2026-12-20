@@ -73,12 +73,14 @@ held out chronologically and scored **once**. Thresholds were chosen on the
 validation slice (end of day 1) and frozen before test was touched.
 
 <!-- RESULTS_TABLE_START -->
+> ⚠️ **Generated from the synthetic fixture, not the real dataset.** These numbers only show that the pipeline runs. Rebuild with `python scripts/download_data.py && python scripts/train.py`.
+
 | Model | Role | PR-AUC | 95% CI | Recall @0.1% FPR | ECE |
 |-------|------|--------|--------|------------------|-----|
-| `logistic` | baseline | **0.9435** | 0.888–0.989 | 0.955 | 0.0004 |
-| `gbdt` | **shipped** | **0.9371** | 0.879–0.985 | 0.955 | 0.0002 |
-| `rule_amount` | baseline | **0.0014** | 0.001–0.002 | 0.000 | 0.0016 |
-| `isolation_forest` | baseline | **0.0008** | 0.001–0.001 | 0.000 | 0.0264 |
+| `logistic` | baseline | **0.9682** | 0.941–0.992 | 0.951 | 0.0009 |
+| `gbdt` | **shipped** | **0.6528** | 0.552–0.747 | 0.573 | 0.0020 |
+| `rule_amount` | baseline | **0.0083** | 0.004–0.022 | 0.024 | 0.0024 |
+| `isolation_forest` | baseline | **0.0014** | 0.001–0.002 | 0.000 | 0.0080 |
 <!-- RESULTS_TABLE_END -->
 
 Baselines, as the brief requires at least two:

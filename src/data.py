@@ -59,6 +59,32 @@ class Split:
         return pd.DataFrame(rows)
 
 
+def is_synthetic() -> bool:
+    """True when data/ holds the generated fixture rather than the real file.
+
+    Checked by train.py, the leakage study, the README injector and the app, so
+    that a fixture run is labelled everywhere it could be mistaken for a result.
+    """
+    return (DATA_PARQUET.parent / ".synthetic").exists()
+
+
+SYNTHETIC_BANNER = (
+    "> ## ⚠️ THESE NUMBERS ARE NOT RESULTS\n"
+    "> \n"
+    "> This file was generated from the **synthetic fixture** in\n"
+    "> `scripts/make_synthetic_fixture.py`, not the real dataset. The fixture\n"
+    "> exists so the test suite runs without a 144 MB download. Its numbers say\n"
+    "> only that the pipeline executes.\n"
+    "> \n"
+    "> Regenerate with real data:\n"
+    "> \n"
+    "> ```bash\n"
+    "> python scripts/download_data.py && python scripts/train.py\n"
+    "> python scripts/run_leakage_study.py\n"
+    "> ```\n"
+)
+
+
 def load_raw(path: Path | None = None) -> pd.DataFrame:
     """Read the parquet written by scripts/download_data.py."""
     path = path or DATA_PARQUET

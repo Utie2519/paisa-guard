@@ -132,6 +132,7 @@ def main() -> int:
 
     metadata = {
         "generated_at": pd.Timestamp.now("UTC").isoformat(),
+        "synthetic_fixture": D.is_synthetic(),
         "shipped_model": SHIPPED,
         "feature_set": F.HONEST_FEATURES,
         "threshold": float(shipped_row["threshold_from_valid"]),
@@ -214,7 +215,10 @@ def _write_results_markdown(results: pd.DataFrame, metadata: dict) -> None:
     head = metadata["headline"]
     ref = metadata["cost_reference"]
 
-    lines = [
+    lines = []
+    if D.is_synthetic():
+        lines += [D.SYNTHETIC_BANNER, ""]
+    lines += [
         "# Honest evaluation",
         "",
         "Test set = **day 2 of the dataset**, held out chronologically and scored",

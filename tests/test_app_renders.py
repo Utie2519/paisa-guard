@@ -78,3 +78,28 @@ def test_cost_slider_moves_the_threshold_the_right_way():
         f"raising the cost of a false positive 100x lowered the threshold "
         f"from {cheap} to {costly}; the cost model has its sign backwards"
     )
+
+
+@needs_artifacts
+def test_synthetic_build_is_labelled_in_the_app():
+    """If the artifacts were built from the fixture, the app must say so.
+
+    This guard is the reason the project cannot accidentally ship a results
+    table built from generated data. A banner nobody tests is a banner that
+    quietly stops rendering after a refactor, so it is asserted here.
+    """
+    import json
+
+    meta = json.loads((ARTIFACTS / "metadata.json").read_text())
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=120).run()
+    assert not at.exception
+
+    banners = " ".join(e.value for e in at.error)
+    if meta.get("synthetic_fixture"):
+        assert "not results" in banners.lower(), (
+            "artifacts came from the synthetic fixture but the app does not say so"
+        )
+    else:
+        assert "not results" not in banners.lower(), (
+            "artifacts came from real data but the app claims they are synthetic"
+        )

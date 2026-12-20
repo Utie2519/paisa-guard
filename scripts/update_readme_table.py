@@ -7,6 +7,7 @@ the code.
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -24,7 +25,18 @@ def main() -> int:
         return 1
 
     df = pd.read_csv(csv)
-    lines = [
+
+    lines = []
+    meta = ROOT / "artifacts" / "metadata.json"
+    if meta.exists() and json.loads(meta.read_text()).get("synthetic_fixture"):
+        lines += [
+            "> ⚠️ **Generated from the synthetic fixture, not the real dataset.** "
+            "These numbers only show that the pipeline runs. "
+            "Rebuild with `python scripts/download_data.py && python scripts/train.py`.",
+            "",
+        ]
+
+    lines += [
         "| Model | Role | PR-AUC | 95% CI | Recall @0.1% FPR | ECE |",
         "|-------|------|--------|--------|------------------|-----|",
     ]
