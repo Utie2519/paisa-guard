@@ -120,10 +120,11 @@ st.markdown(
       .pg-chip .k { font-size:.68rem; color:#5b6472; line-height:1.25;
                     text-transform:uppercase; letter-spacing:.02em; }
       .pg-chip .v { font-size:1.35rem; font-weight:650; color:#14181f; line-height:1.35; }
-      @media (prefers-color-scheme: dark) {
-        .pg-chip { border-color:#2b313b; background:#171b21; }
-        .pg-chip .v { color:#e9edf3; } .pg-chip .k { color:#9aa4b2; }
-      }
+      /* No prefers-color-scheme override here. .streamlit/config.toml pins the
+         app to Streamlit's light theme, so keying these chips off the visitor's
+         OS setting rendered them dark-on-light for anyone browsing in dark
+         mode -- which is most people on a phone in the evening. The chips
+         follow the app's theme, not the operating system's. */
     </style>
     """,
     unsafe_allow_html=True,
@@ -215,12 +216,30 @@ with tab_score:
     with right:
         st.markdown("**Top 3 reasons**")
         reasons = Mod.reason_codes(model, X_row, MEDIANS, top_k=3)
-        for r in reasons:
-            arrow = "▲" if r["contribution"] > 0 else "▼"
+        strongest = max((abs(r["contribution"]) for r in reasons), default=0.0)
+
+        # Below this, every contribution rounds to 0.000 and listing three of
+        # them reads as a broken feature rather than an honest result. A
+        # transaction deep in the safe region genuinely has no single feature
+        # driving it: swap any one value for the training median and the score
+        # does not move. Say that, instead of printing zeroes.
+        if strongest < 5e-4:
             st.markdown(
-                f"{arrow} **{F.human_readable(r['feature'])}** — value `{r['value']:.3f}`, "
-                f"{r['direction']} by {abs(r['contribution']):.3f}"
+                "_No single feature is driving this decision._ The transaction sits "
+                "far enough below the threshold that replacing any one value with "
+                "the training median leaves the score unchanged. That is the model "
+                "being confident, not the explanation failing."
             )
+        else:
+            for r in reasons:
+                arrow = "▲" if r["contribution"] > 0 else "▼"
+                # 4 decimals: at a 0.17% base rate the interesting contributions
+                # are small, and 3 decimals rounds most of them to nothing.
+                st.markdown(
+                    f"{arrow} **{F.human_readable(r['feature'])}** — value "
+                    f"`{r['value']:.3f}`, {r['direction']} by "
+                    f"{abs(r['contribution']):.4f}"
+                )
         st.caption(
             "Single-feature occlusion against the training median — not SHAP. "
             "Contributions do not sum to the score; see the model card."
