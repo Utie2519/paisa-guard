@@ -184,7 +184,14 @@ class CostModel:
         this is not deployable no matter what it does to expected cost.
     """
 
-    fp_cost: float = 500.0            # cost of blocking one good transaction
+    # EUR. The ULB dataset is European card transactions: median amount EUR 22,
+    # mean fraud EUR 122. An earlier default of 500 was picked while thinking
+    # in rupees, and it quietly broke the whole demo -- blocking one genuine
+    # customer priced at six times the average fraud makes "block nobody" the
+    # arithmetically correct policy, so the model appeared to save nothing.
+    # 25 is roughly a support contact plus some goodwill, which puts the
+    # trade-off in the range where a threshold choice actually matters.
+    fp_cost: float = 25.0             # cost of blocking one good transaction
     fn_cost_flat: float = 0.0         # extra fixed cost per missed fraud
     fn_cost_is_amount: bool = True    # also lose the transaction amount
     review_capacity_per_1k: float | None = None

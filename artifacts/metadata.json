@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-20T02:08:45.241681+00:00",
+  "generated_at": "2026-12-20T02:14:31.886859+00:00",
   "synthetic_fixture": true,
   "shipped_model": "gbdt",
   "feature_set": [
@@ -38,9 +38,9 @@
     "hour_cos",
     "is_night"
   ],
-  "threshold": 1.0,
+  "threshold": 0.18239601873222896,
   "cost_model_default": {
-    "fp_cost": 500.0,
+    "fp_cost": 25.0,
     "fn_cost_flat": 0.0,
     "fn_cost_is_amount": true,
     "review_capacity_per_1k": null
@@ -92,8 +92,8 @@
   },
   "cost_reference": {
     "do_nothing_refund_all_fraud": 3601.570969194174,
-    "block_every_transaction": 14848000.0,
-    "model_at_chosen_threshold": 3601.570969194174
+    "block_every_transaction": 742400.0,
+    "model_at_chosen_threshold": 3352.6543266773224
   },
   "train_medians": {
     "V1": -0.002915523247793317,

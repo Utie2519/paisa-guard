@@ -103,15 +103,50 @@ if meta.get("synthetic_fixture"):
     )
 
 head = meta["headline"]
-c1, c2, c3 = st.columns(3)
-c1.metric("PR-AUC (held-out)", f"{head['pr_auc']:.3f}",
-          help=f"95% CI {head['pr_auc_ci'][0]:.3f}–{head['pr_auc_ci'][1]:.3f}. "
-               "Not accuracy: at a 0.17% fraud rate, accuracy is meaningless.")
-c2.metric("Fraud caught @0.1% FPR", f"{head['recall_at_0.1pct_fpr']:.0%}",
-          help="Share of frauds stopped while blocking at most 1 in 1000 genuine customers.")
-c3.metric("Calibration error", f"{head['ece']:.3f}",
-          help="Mean gap between predicted probability and observed rate. "
-               "Matters because the cost tab multiplies probabilities by money.")
+
+# A compact strip rather than three st.metric columns.
+#
+# st.columns stacks vertically below ~640px, so on a phone the three metrics
+# occupied about 600px and pushed the tab bar off the first screen. The brief
+# says this gets opened on a phone, so the headline has to fit above the fold.
+# Flex-wrap keeps all three on one line on a handset and spreads them on a
+# desktop.
+st.markdown(
+    """
+    <style>
+      .pg-strip { display:flex; flex-wrap:wrap; gap:.5rem; margin:.25rem 0 1rem; }
+      .pg-chip  { flex:1 1 30%; min-width:104px; padding:.55rem .7rem;
+                  border:1px solid #e3e7ef; border-radius:10px; background:#f7f9fc; }
+      .pg-chip .k { font-size:.68rem; color:#5b6472; line-height:1.25;
+                    text-transform:uppercase; letter-spacing:.02em; }
+      .pg-chip .v { font-size:1.35rem; font-weight:650; color:#14181f; line-height:1.35; }
+      @media (prefers-color-scheme: dark) {
+        .pg-chip { border-color:#2b313b; background:#171b21; }
+        .pg-chip .v { color:#e9edf3; } .pg-chip .k { color:#9aa4b2; }
+      }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+st.markdown(
+    f"""
+    <div class="pg-strip">
+      <div class="pg-chip"><div class="k">PR-AUC<br>held out</div>
+        <div class="v">{head['pr_auc']:.3f}</div></div>
+      <div class="pg-chip"><div class="k">Fraud caught<br>@0.1% FPR</div>
+        <div class="v">{head['recall_at_0.1pct_fpr']:.0%}</div></div>
+      <div class="pg-chip"><div class="k">Calibration<br>error</div>
+        <div class="v">{head['ece']:.3f}</div></div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+st.caption(
+    f"PR-AUC 95% CI {head['pr_auc_ci'][0]:.3f}–{head['pr_auc_ci'][1]:.3f}. Not accuracy — "
+    "at a 0.17% fraud rate, predicting 'never fraud' scores 99.83%. Calibration error is "
+    "the mean gap between predicted probability and observed rate; it matters because the "
+    "cost tab multiplies probabilities by money."
+)
 
 tab_score, tab_cost, tab_drift, tab_honesty = st.tabs(
     ["Score a transaction", "Cost slider", "Drift", "Honesty & limits"]
@@ -214,9 +249,10 @@ with tab_cost:
 
     col_a, col_b = st.columns(2)
     fp_cost = col_a.slider(
-        "Cost of blocking one genuine customer", 50, 5_000,
-        int(meta["cost_model_default"]["fp_cost"]), step=50,
-        help="Support contact, abandoned basket, goodwill.",
+        "Cost of blocking one genuine customer (EUR)", 1, 500,
+        int(meta["cost_model_default"]["fp_cost"]), step=1,
+        help="Support contact, abandoned basket, goodwill. For scale: the median "
+             "transaction here is EUR 22 and the mean fraud EUR 122.",
     )
     fn_flat = col_b.slider(
         "Fixed cost per missed fraud (on top of the amount)", 0, 5_000, 0, step=50,
@@ -254,29 +290,60 @@ with tab_cost:
     m3.metric("Flags per 1k", f"{best['flag_rate_per_1k']:.1f}")
     m4.metric("Total cost", f"{best['total_cost']:,.0f}")
 
+    # X axis is the flag rate, not the threshold.
+    #
+    # Plotted against the raw threshold the curve is a spike at ~0 and a flat
+    # line everywhere else: almost every score sits near zero, so the entire
+    # informative region is squeezed against the right edge and the chart shows
+    # nothing. Flag rate is also the axis an operations team actually thinks in
+    # -- "how many per thousand am I stopping" -- and the optimum is visible on it.
+    plot = curve.sort_values("flag_rate_per_1k")
+    plot = plot[plot["flag_rate_per_1k"] <= max(capacity * 1.5, 5.0)]
+
+    # Cost of the do-nothing policy on this same weighted sample: the row where
+    # the flag rate is lowest, i.e. block nobody and refund every fraud.
+    do_nothing_here = (
+        float(curve.loc[curve["flag_rate_per_1k"].idxmin(), "total_cost"])
+        if len(curve) else 0.0
+    )
+
     fig = go.Figure()
-    fig.add_trace(go.Scatter(x=curve["threshold"], y=curve["fraud_loss"],
+    fig.add_trace(go.Scatter(x=plot["flag_rate_per_1k"], y=plot["fraud_loss"],
                              name="Loss from missed fraud", stackgroup="one",
                              line=dict(width=0.5, color="#c2410c")))
-    fig.add_trace(go.Scatter(x=curve["threshold"], y=curve["friction_loss"],
+    fig.add_trace(go.Scatter(x=plot["flag_rate_per_1k"], y=plot["friction_loss"],
                              name="Loss from blocking good customers", stackgroup="one",
                              line=dict(width=0.5, color="#1f6feb")))
-    fig.add_vline(x=float(best["threshold"]), line_dash="dash",
-                  annotation_text="cheapest", annotation_position="top")
+    fig.add_vline(x=float(best["flag_rate_per_1k"]), line_dash="dash",
+                  annotation_text="cheapest", annotation_position="top left")
+    fig.add_hline(y=do_nothing_here, line_dash="dot", line_color="#6b7280",
+                  annotation_text="block nobody", annotation_position="bottom right")
     fig.update_layout(
-        height=360, margin=dict(l=10, r=10, t=30, b=10),
-        xaxis_title="Decision threshold", yaxis_title="Cost on the sampled day-2 data",
-        legend=dict(orientation="h", y=-0.25), hovermode="x unified",
+        height=340, margin=dict(l=8, r=8, t=28, b=8),
+        xaxis_title="Transactions blocked per 1,000",
+        yaxis_title="Cost (EUR)",
+        legend=dict(orientation="h", y=-0.3), hovermode="x unified",
     )
     st.plotly_chart(fig, width="stretch")
 
-    st.info(
-        f"**Compare against doing nothing.** Refunding every fraud and blocking nobody "
-        f"costs {meta['cost_reference']['do_nothing_refund_all_fraud']:,.0f} on the full "
-        f"day-2 set. The shipped threshold costs "
-        f"{meta['cost_reference']['model_at_chosen_threshold']:,.0f}. A model that cannot "
-        "beat the first number is not worth deploying, however good its PR-AUC looks."
-    )
+    saving = do_nothing_here - float(best["total_cost"])
+    pct = 100 * saving / do_nothing_here if do_nothing_here else 0.0
+    if saving > 0:
+        st.info(
+            f"**Against doing nothing.** Refunding every fraud and blocking nobody costs "
+            f"EUR {do_nothing_here:,.0f} here. The cheapest threshold costs "
+            f"EUR {best['total_cost']:,.0f} — a saving of EUR {saving:,.0f} ({pct:.0f}%). "
+            "A model that cannot beat the first number is not worth deploying, however "
+            "good its PR-AUC looks."
+        )
+    else:
+        st.warning(
+            f"**At these costs, the model is not worth running.** Blocking nobody costs "
+            f"EUR {do_nothing_here:,.0f}; the best the model can do is "
+            f"EUR {best['total_cost']:,.0f}. When a false positive costs more than the "
+            "average fraud, the arithmetic says absorb the fraud. That is a real answer, "
+            "not a broken app — lower the false-positive cost and watch it flip."
+        )
     st.caption(
         f"Costs are computed on the committed day-2 sample — every fraud plus a random "
         f"slice of genuine rows — with each genuine row weighted ×{genuine_weight:.1f} so "

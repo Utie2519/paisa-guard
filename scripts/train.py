@@ -63,7 +63,7 @@ def main() -> int:
 
     # The cost model used to pick the shipped threshold. The app lets the user
     # move it; this is only the default shown on load.
-    cost = M.CostModel(fp_cost=500.0, fn_cost_is_amount=True, review_capacity_per_1k=None)
+    cost = M.CostModel(fp_cost=25.0, fn_cost_is_amount=True, review_capacity_per_1k=None)
 
     rows = []
     fitted = {}

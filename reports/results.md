@@ -34,13 +34,13 @@ for not leading with it.
 
 The question a bank asks. Costs are on the test set, with a missed fraud
 costing the transaction amount and a blocked genuine customer costing a
-flat 500.
+flat 25.
 
 | Policy | Total cost on test |
 |--------|--------------------|
 | Refund all fraud, block nobody | 3,602 |
-| Block every transaction | 14,848,000 |
-| **Model at the chosen threshold** | **3,602** |
+| Block every transaction | 742,400 |
+| **Model at the chosen threshold** | **3,353** |
 
 ## Headline, stated carefully
 
