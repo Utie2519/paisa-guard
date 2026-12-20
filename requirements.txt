@@ -2,7 +2,7 @@
 streamlit>=1.40
 pandas>=2.0
 numpy>=1.26
-scikit-learn>=1.4
+scikit-learn>=1.6   # FrozenEstimator calibration path
 scipy>=1.11
 plotly>=5.20
 joblib>=1.3
