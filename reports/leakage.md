@@ -1,0 +1,106 @@
+# The trap, measured
+
+## How this is set up
+
+Every row uses the **same model** (`HistGradientBoostingClassifier`, identical
+hyperparameters) and the **same feature set**, except where the *what is wrong*
+column says otherwise. The data is split into:
+
+- **POOL** — day 1, hours 0–24: 30,258 rows, 76 frauds. Every model trains in here.
+- **REFERENCE** — day 2, hours 24–48: 29,742 rows, 44 frauds. No model in this table trains on it.
+
+So each setup gets two numbers:
+
+- **reported** — what it measures on its own test split: the figure a notebook
+  making this mistake would put in its README.
+- **true** — the same fitted model scored on the untouched REFERENCE set.
+
+`inflation = reported − true`. Because model, features and reference set are
+held fixed, the gap is attributable to one mistake rather than to a pile of
+differences.
+
+| # | Setup | What is wrong | Reported PR-AUC | True PR-AUC (day 2) | Inflation | Reported recall @0.1% FPR | True recall |
+|---|-------|---------------|-----------------|---------------------|-----------|---------------------------|-------------|
+| E0 | `honest` | nothing (reference) | 0.9371 | 0.9371 | **+0.0000** | 0.955 | 0.955 |
+| E1 | `random_split` | train holds rows from after its own test period | 0.7058 | 0.6815 | **+0.0243** | 0.600 | 0.750 |
+| E1b | `random_split_whole_file` | nothing is left over to check the claim against | 0.8455 | — *(see note)* | **unmeasurable** | 0.792 | — |
+| E2 | `duplicates_kept` | identical rows on both sides of the split | 0.5488 | 0.4976 | **+0.0512** | 0.467 | 0.636 |
+| E3 | `leaky_time_col` | raw Time indexes this file, not the clock | 0.7058 | 0.6815 | **+0.0243** | 0.600 | 0.750 |
+| E4 | `smote_before_split` | test rows were synthesised from train rows | 1.0000 | 0.7952 | **+0.2048** | 1.000 | 0.818 |
+| E5 | `scaler_before_split` | the scaler saw day-2 statistics | 0.9371 | 0.9371 | **+0.0000** | 0.955 | 0.955 |
+
+> **E1b has no true column, and that is the point.** Once day 2 has been
+> shuffled into training there is no held-out future left to check the claim
+> against. The number is not wrong so much as uncheckable, which is worse: a
+> wrong number can be corrected, an uncheckable one gets deployed.
+
+## Duplicate rows in this dataset
+
+Two rows with identical `V1..V28` and `Amount` are the same transaction pattern
+— the V columns are PCA components of the original (confidential) features.
+
+| Quantity | Count |
+|----------|-------|
+| n rows | 60,600 |
+| n rows in a duplicate group | 1,200 |
+| n redundant copies | 600 |
+| n duplicate groups | 600 |
+| n fraud rows in a duplicate group | 0 |
+
+## Why each one is wrong
+
+**E1 — shuffled split.** Card fraud arrives in bursts: one compromised merchant,
+or one card-testing script, produces a cluster of similar transactions within
+minutes. Shuffle, and half a burst trains the model while the other half tests
+it. The model is being asked to recognise an attack it has already met, which
+is not the job it will have. In production you fit on everything up to today
+and score tomorrow — so that is how it is scored here.
+
+**E1b — shuffled whole file.** The same mistake, done to all 48 hours. This is
+the figure most published notebooks on this dataset report.
+
+**E2 — duplicates across the boundary.** On top of E1, exact copies of a row sit
+in train and test. That portion of the score is recall of memorised rows.
+De-duplicating is not tidying; leaving duplicates in while shuffling inflates
+the headline directly.
+
+**E3 — the leaky column.** `Time` is *seconds since the first transaction in this
+file* — a row index wearing a unit. Given it, the model learns 'risk is elevated
+around second 40,000' and looks good on a shuffled split of the same file.
+Deployed, there is no second 40,000 of next Tuesday. Compare the reported column
+against E1's (0.7058) to see what the column buys when you cheat,
+then look at its true column to see that the gain does not survive contact with
+an actual future. Time *of day*, derived from the same column, is legitimate and
+is kept — the test is whether the value still means the same thing tomorrow.
+
+**E4 — resampling before splitting.** SMOTE manufactures minority rows by
+interpolating between near neighbours. Do it before the split and the test set
+is partly built out of the training set. The score then measures a model's
+ability to recognise its own training data wearing a hat. Resampling, if used
+at all, belongs strictly inside the training fold.
+
+**E5 — preprocessing before splitting.** The mildest of the four and the one
+people defend. A `StandardScaler` fitted on all rows encodes day 2's mean and
+variance into the transform applied to day 1. The effect here is small — which
+is precisely why it survives code review — but 'small and undisclosed' is still
+the wrong column in an honest table.
+
+## What this means for the headline
+
+The honest PR-AUC is **0.9371**. Results published on this dataset routinely
+quote figures well above it. The gap is not that those models are better.
+
+## What is still imperfect here
+
+- REFERENCE is a single 24-hour block. With roughly a hundred frauds in it, the
+  confidence intervals in `leakage.csv` overlap for the milder setups (E5 in
+  particular). The direction of each effect is solid; the second decimal place
+  is not.
+- Two days of data cannot show seasonal or multi-week drift at all. A real
+  deployment would backtest over months with a rolling origin.
+- E3's true column is scored with `time_raw` present but out of its training
+  range, so the tree extrapolates it as a constant. That is realistic — it is
+  what would happen in production — but it means E3's true number measures
+  'the column became useless', not 'the column became harmful'.
+
+_Generated by `scripts/run_leakage_study.py` in 28s._
