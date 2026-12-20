@@ -206,15 +206,25 @@ def calibrate(model, X_valid: pd.DataFrame, y_valid: np.ndarray, method: str | N
     # cv="prefit"; from 1.6 that is gone and you wrap the fitted estimator in
     # FrozenEstimator instead. Both paths are supported so the repo installs
     # on whatever the free host resolves.
+    # With a FrozenEstimator the wrapped model is not refitted, but
+    # CalibratedClassifierCV still runs its internal CV to fit one calibrator
+    # per fold and average them. With very few positives that is degenerate
+    # (sklearn warns "the least populated class has only 4 members"), so the
+    # fold count is derived from the positive count rather than left at 5.
+    n_folds = int(min(5, max(2, n_pos // 10)))
+
     try:
         from sklearn.frozen import FrozenEstimator
 
-        calibrated = CalibratedClassifierCV(FrozenEstimator(model), method=method)
+        calibrated = CalibratedClassifierCV(
+            FrozenEstimator(model), method=method, cv=n_folds
+        )
     except ImportError:  # scikit-learn < 1.6
         calibrated = CalibratedClassifierCV(model, method=method, cv="prefit")
 
     calibrated.fit(X_valid, y_valid)
     calibrated.calibration_method_used_ = method
+    calibrated.calibration_folds_used_ = n_folds
     return calibrated
 
 

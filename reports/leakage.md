@@ -6,8 +6,8 @@ Every row uses the **same model** (`HistGradientBoostingClassifier`, identical
 hyperparameters) and the **same feature set**, except where the *what is wrong*
 column says otherwise. The data is split into:
 
-- **POOL** — day 1, hours 0–24: 30,258 rows, 76 frauds. Every model trains in here.
-- **REFERENCE** — day 2, hours 24–48: 29,742 rows, 44 frauds. No model in this table trains on it.
+- **POOL** — day 1, hours 0–24: 30,222 rows, 38 frauds. Every model trains in here.
+- **REFERENCE** — day 2, hours 24–48: 29,778 rows, 82 frauds. No model in this table trains on it.
 
 So each setup gets two numbers:
 
@@ -19,15 +19,19 @@ So each setup gets two numbers:
 held fixed, the gap is attributable to one mistake rather than to a pile of
 differences.
 
-| # | Setup | What is wrong | Reported PR-AUC | True PR-AUC (day 2) | Inflation | Reported recall @0.1% FPR | True recall |
-|---|-------|---------------|-----------------|---------------------|-----------|---------------------------|-------------|
-| E0 | `honest` | nothing (reference) | 0.9371 | 0.9371 | **+0.0000** | 0.955 | 0.955 |
-| E1 | `random_split` | train holds rows from after its own test period | 0.7058 | 0.6815 | **+0.0243** | 0.600 | 0.750 |
-| E1b | `random_split_whole_file` | nothing is left over to check the claim against | 0.8455 | — *(see note)* | **unmeasurable** | 0.792 | — |
-| E2 | `duplicates_kept` | identical rows on both sides of the split | 0.5488 | 0.4976 | **+0.0512** | 0.467 | 0.636 |
-| E3 | `leaky_time_col` | raw Time indexes this file, not the clock | 0.7058 | 0.6815 | **+0.0243** | 0.600 | 0.750 |
-| E4 | `smote_before_split` | test rows were synthesised from train rows | 1.0000 | 0.7952 | **+0.2048** | 1.000 | 0.818 |
-| E5 | `scaler_before_split` | the scaler saw day-2 statistics | 0.9371 | 0.9371 | **+0.0000** | 0.955 | 0.955 |
+Setups involving a random split are repeated over 3 seeds and shown as
+mean [min–max]. A single-seed number would be indistinguishable from resampling
+noise — see *What is still imperfect* below.
+
+| # | Setup | What is wrong | Reported PR-AUC | True PR-AUC (day 2) | Inflation | Seeds |
+|---|-------|---------------|-----------------|---------------------|-----------|-------|
+| E0 | `honest` | nothing (reference) | 0.6528 | 0.6528 | **+0.0000** | 1 |
+| E1 | `random_split` | train holds rows from after its own test period | 0.6910<br><sub>[0.458–0.848]</sub> | 0.7306<br><sub>[0.631–0.904]</sub> | **-0.0396** | 3 |
+| E1b | `random_split_whole_file` | nothing is left over to check the claim against | 0.8676<br><sub>[0.792–0.984]</sub> | — *(see note)* | **unmeasurable** | 3 |
+| E2 | `duplicates_kept` | identical rows on both sides of the split | 0.3876<br><sub>[0.107–0.934]</sub> | 0.5431<br><sub>[0.318–0.926]</sub> | **-0.1555** | 3 |
+| E3 | `leaky_time_col` | raw Time indexes this file, not the clock | 0.6895<br><sub>[0.458–0.843]</sub> | 0.7266<br><sub>[0.634–0.904]</sub> | **-0.0370** | 3 |
+| E4 | `smote_before_split` | test rows were synthesised from train rows | 1.0000 | 0.8892 | **+0.1108** | 1 |
+| E5 | `scaler_before_split` | the scaler saw day-2 statistics | 0.6528 | 0.6528 | **+0.0000** | 1 |
 
 > **E1b has no true column, and that is the point.** Once day 2 has been
 > shuffled into training there is no held-out future left to check the claim
@@ -68,7 +72,7 @@ the headline directly.
 file* — a row index wearing a unit. Given it, the model learns 'risk is elevated
 around second 40,000' and looks good on a shuffled split of the same file.
 Deployed, there is no second 40,000 of next Tuesday. Compare the reported column
-against E1's (0.7058) to see what the column buys when you cheat,
+against E1's (0.6910) to see what the column buys when you cheat,
 then look at its true column to see that the gain does not survive contact with
 an actual future. Time *of day*, derived from the same column, is legitimate and
 is kept — the test is whether the value still means the same thing tomorrow.
@@ -87,11 +91,16 @@ the wrong column in an honest table.
 
 ## What this means for the headline
 
-The honest PR-AUC is **0.9371**. Results published on this dataset routinely
+The honest PR-AUC is **0.6528**. Results published on this dataset routinely
 quote figures well above it. The gap is not that those models are better.
 
 ## What is still imperfect here
 
+- **Read the [min-max] band before the mean.** Where one setup's band overlaps
+  another's, the two are not distinguishable on this data, whatever their means
+  say. This warning sits next to the table rather than in a footnote because an
+  earlier version of this study reported a single-seed gap between E1 and E2 that
+  turned out to lie entirely inside the seed-to-seed spread.
 - REFERENCE is a single 24-hour block. With roughly a hundred frauds in it, the
   confidence intervals in `leakage.csv` overlap for the milder setups (E5 in
   particular). The direction of each effect is solid; the second decimal place
@@ -103,4 +112,4 @@ quote figures well above it. The gap is not that those models are better.
   what would happen in production — but it means E3's true number measures
   'the column became useless', not 'the column became harmful'.
 
-_Generated by `scripts/run_leakage_study.py` in 28s._
+_Generated by `scripts/run_leakage_study.py` in 58s._

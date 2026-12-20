@@ -140,28 +140,48 @@ collapse onto a few near-identical values and the recommended threshold stops
 responding to the inputs at all. Now drawn from evenly-spaced distinct observed
 scores.
 
-**4. The synthetic fixture does not reproduce the `Time` leak.** The fixture
-exists so `pytest` runs without a 144 MB download, and it was built to carry the
+**4. The synthetic fixture did not reproduce the `Time` leak.** The fixture
+exists so `pytest` runs without a 144 MB download, and was built to carry the
 same structural hazards (fraud bursts, duplicate rows, skewed amounts). It
-reproduces three of the four. Permutation importance confirms `time_raw` gets
-*zero* importance on the fixture — its 12 bursts across 48 hours, at uniformly
-random times, give a depth-4 tree nothing to latch onto. The column is present
-and reaching the model (35 features vs 34, verified); there is simply no signal
-in it. So E3 is exercised on real data only, and the fixture's E3 row proves
-nothing.
+reproduced three of the four. Permutation importance showed `time_raw` getting
+*zero* importance — 12 bursts spread loosely over 48 hours give a depth-4 tree
+nothing to latch onto. The column was present and reaching the model (35
+features vs 34, verified); there was simply no signal in it. Fixed by tightening
+the bursts to 6 of roughly ten minutes each, which is also the more realistic
+shape — a card-testing attack is minutes long, so the loose version was the
+unrealistic one.
 
-**5. Reason codes are occlusion, not SHAP.** Single-feature occlusion against
+**5. I diagnosed a bug that did not exist.** E2 (`duplicates_kept`) came back
+with a *true* PR-AUC far above the honest reference, which is impossible for a
+setup that is supposed to be worse. My hypothesis: a duplicate of a day-2
+transaction sitting in day 1 would mean training on an exact copy of a reference
+row, contaminating the one thing holding the study together. I built a guard
+(`_strip_reference_patterns`, `_assert_reference_clean`) — and it removed
+nothing, because de-duplication keeps the *earliest* copy, so any pattern in
+both days has its day-2 copy dropped and never enters the reference set.
+
+Re-running E1 and E2 across five seeds found the actual cause: with 38 training
+frauds, the same experiment swings **0.27–0.61 PR-AUC** between seeds. E2's mean
+was in fact *lower* than E1's. The gap I was explaining was noise.
+
+Two things came out of it. The guard stayed — it is cheap, it is correct, and it
+will fire if the data ever changes shape. And every random-split setup is now
+repeated over multiple seeds and reported as mean [min–max], because a leakage
+table whose rows cannot be told apart from resampling noise proves nothing. The
+bands are printed next to the means for exactly that reason.
+
+**6. Reason codes are occlusion, not SHAP.** Single-feature occlusion against
 the training median: one batched predict call, exact rather than sampled, and
 explainable end to end. The cost is that it understates features that only
 matter jointly and the contributions do not sum to the prediction. For showing
 an analyst *a* reason that is a fair trade; for a regulatory adverse-action
 notice it is not, and the model card says so.
 
-**6. `cv="prefit"` was removed in scikit-learn 1.6.** Calibration now tries
+**7. `cv="prefit"` was removed in scikit-learn 1.6.** Calibration now tries
 `FrozenEstimator` and falls back, so the repo installs on whatever a free host
 resolves.
 
-**7. Not attempted.** No per-card velocity features — the dataset has no card
+**8. Not attempted.** No per-card velocity features — the dataset has no card
 identifier, so any such feature would have to be invented. No retraining
 trigger (the stretch goal): two days of data cannot demonstrate drift, so a
 trigger built on it would be theatre. The drift panel is labelled a sanity
@@ -221,6 +241,8 @@ are worth being able to discuss:
 - the invalid first version of the leakage study, and the reference-set redesign
 - the fraud-enrichment bug in the app's cost curve
 - the threshold-candidate collapse on bimodal score distributions
+- the seed-variance finding that turned a confident single-seed conclusion into
+  a noise band
 - the `AmountRule` direction fix (a baseline that is wrong about its own
   direction is a straw man)
 

@@ -54,13 +54,32 @@ def build(n_rows: int = 60_000, fraud_rate: float = 0.002, seed: int = 0) -> pd.
         rng.lognormal(mean=2.6, sigma=1.6, size=n_fraud),
     ]).astype("float32").clip(0, 25_000)
 
-    # Time: genuine spread over 48h with a daily rhythm; fraud in bursts.
+    # Time: genuine spread over 48h; fraud concentrated in short bursts.
+    #
+    # The bursts are deliberately tighter and fewer than the first version of
+    # this fixture (6 bursts of ~10 minutes, holding 85% of frauds, instead of
+    # 12 loose ones spread over 30). With loose bursts a depth-4 tree got zero
+    # permutation importance from `time_raw`, so experiment E3 -- the leaky
+    # column -- was not exercised offline at all.
+    #
+    # This is not fitting the fixture to a desired answer: a real card-testing
+    # attack is minutes long, so tight bursts are the realistic shape and the
+    # loose version was the unrealistic one. The remaining 15% of frauds are
+    # scattered so the signal is strong but not separable on time alone.
     span = 172_800.0
     t_genuine = np.sort(rng.uniform(0, span, n_genuine))
-    n_bursts = 12
+
+    n_bursts = 6
     burst_centres = rng.uniform(0.05 * span, 0.95 * span, n_bursts)
+    in_burst = rng.random(n_fraud) < 0.85
     which = rng.integers(0, n_bursts, n_fraud)
-    t_fraud = np.clip(burst_centres[which] + rng.normal(0, 900, n_fraud), 0, span)
+
+    t_fraud = np.where(
+        in_burst,
+        burst_centres[which] + rng.normal(0, 300, n_fraud),   # ~10 min wide
+        rng.uniform(0, span, n_fraud),                        # scattered
+    )
+    t_fraud = np.clip(t_fraud, 0, span)
     time_col = np.concatenate([t_genuine, t_fraud]).astype("float32")
 
     frame = pd.DataFrame(V, columns=[f"V{i}" for i in range(1, 29)])

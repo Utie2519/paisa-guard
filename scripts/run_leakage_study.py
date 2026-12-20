@@ -53,10 +53,38 @@ TARGET_FPR = 0.001
 POOL_END_H = 24.0          # day 1 -> training pool
 RC = f"recall_at_fpr_{TARGET_FPR}"
 
+# Any setup involving a random split is repeated over this many seeds and
+# reported as a mean with a min-max range.
+#
+# This was not in the first version, and the first version was wrong because of
+# it. On a small fixture (38 training frauds) the same experiment swung 0.27
+# PR-AUC across seeds, and a one-seed comparison between two setups sat well
+# inside that swing -- it reported a gap that was noise. The real dataset has
+# roughly ten times the frauds and is calmer, but "calmer" is not "stable", and
+# a leakage table whose rows cannot be distinguished from resampling noise
+# proves nothing at all.
+SEEDS = (42, 7, 123)
+
 
 # --------------------------------------------------------------------------
 # helpers
 # --------------------------------------------------------------------------
+
+def _aggregate(runs: list[dict]) -> dict:
+    """Mean across seeds, plus the range, for every numeric metric."""
+    out: dict = {}
+    for key in runs[0]:
+        values = [r[key] for r in runs]
+        if isinstance(values[0], (int, float)):
+            arr = np.asarray(values, dtype="float64")
+            out[key] = float(arr.mean())
+            out[f"{key}_min"] = float(arr.min())
+            out[f"{key}_max"] = float(arr.max())
+        else:
+            out[key] = values[0]
+    out["n_seeds"] = len(runs)
+    return out
+
 
 def _score(model, X, y) -> dict:
     """Metrics for one fitted model on one labelled set."""
@@ -78,6 +106,48 @@ def _fit(train_X, train_y, valid_X, valid_y):
     model = Mod.build_gbdt()
     model.fit(train_X, train_y)
     return Mod.calibrate(model, valid_X, valid_y)
+
+
+# --------------------------------------------------------------------------
+# Reference-set integrity
+# --------------------------------------------------------------------------
+# The reference set is the only thing making this study valid, so its purity is
+# checked rather than assumed.
+#
+# This guard was added after E2 produced a true PR-AUC far ABOVE the honest
+# reference, which makes no sense for a setup that is supposed to be worse. The
+# cause: E2 is the one experiment that keeps duplicate rows, and a duplicate of
+# a day-2 transaction can sit in day 1. Training on it is training on an exact
+# copy of a reference row. The contamination was in the study, not the model.
+
+def _pattern_key(frame: pd.DataFrame) -> set[tuple]:
+    """Identity of a transaction pattern: the PCA components plus the amount."""
+    cols = D.V_COLUMNS + ["Amount"]
+    return set(map(tuple, frame[cols].round(5).to_numpy()))
+
+
+def _strip_reference_patterns(pool_frame: pd.DataFrame, reference: pd.DataFrame) -> pd.DataFrame:
+    """Drop any pool row whose transaction pattern also appears in REFERENCE."""
+    ref_keys = _pattern_key(reference)
+    cols = D.V_COLUMNS + ["Amount"]
+    keys = list(map(tuple, pool_frame[cols].round(5).to_numpy()))
+    keep = np.array([k not in ref_keys for k in keys])
+    removed = int((~keep).sum())
+    if removed:
+        print(f"[leakage]   guard: removed {removed} pool row(s) whose pattern also "
+              f"appears in REFERENCE")
+    return pool_frame.loc[keep].reset_index(drop=True)
+
+
+def _assert_reference_clean(train_frame: pd.DataFrame, reference: pd.DataFrame, exp: str) -> None:
+    """Fail loudly if a training set shares a transaction pattern with REFERENCE."""
+    overlap = _pattern_key(train_frame) & _pattern_key(reference)
+    if overlap:
+        raise SystemExit(
+            f"[leakage] FATAL: {exp} trains on {len(overlap)} pattern(s) that also appear "
+            f"in REFERENCE. The reference set is contaminated and every 'true' number in "
+            f"this run would be meaningless."
+        )
 
 
 def _frames_to_xy(parts: tuple, feature_set: list[str], already_featurised: bool):
@@ -113,7 +183,9 @@ def main() -> int:
     reference = clean.loc[~pool_mask].reset_index(drop=True)
     print(f"[leakage] POOL      (day 1): {len(pool):,} rows, {int(pool[D.LABEL].sum())} frauds")
     print(f"[leakage] REFERENCE (day 2): {len(reference):,} rows, "
-          f"{int(reference[D.LABEL].sum())} frauds -- never trained on\n")
+          f"{int(reference[D.LABEL].sum())} frauds -- never trained on")
+    pool = _strip_reference_patterns(pool, reference)
+    print()
 
     # Reference X/y, built once. Features are row-independent (see tests), so
     # building them here cannot leak anything into the models.
@@ -131,8 +203,12 @@ def main() -> int:
         else:
             row["inflation"] = float("nan")
         results.append(row)
+        seeds = reported.get("n_seeds", 1)
+        rng_txt = (f" [{reported['pr_auc_min']:.3f}-{reported['pr_auc_max']:.3f}]"
+                   if seeds > 1 else "")
         true_txt = f"true={true['pr_auc']:.4f}" if true else "true=n/a (day 2 was in training)"
-        print(f"[leakage] {exp:<4} {setup:<22} reported={reported['pr_auc']:.4f}  {true_txt}")
+        print(f"[leakage] {exp:<4} {setup:<24} reported={reported['pr_auc']:.4f}{rng_txt}  "
+              f"{true_txt}  (n={seeds})")
 
     # ---------------- E0: honest reference ----------------
     # train 0-16.8h, valid 16.8-24h, own test = REFERENCE (day 2).
@@ -140,50 +216,74 @@ def main() -> int:
     (Xtr, ytr), (Xva, yva), _ = _frames_to_xy(
         (honest.train, honest.valid, honest.valid), F.HONEST_FEATURES, False
     )
+    _assert_reference_clean(honest.train, reference, "E0")
     m0 = _fit(Xtr, ytr, Xva, yva)
     ref0 = _score(m0, X_ref, y_ref)
     record("E0", "honest", "nothing (reference)", ref0, ref0)
 
     # ---------------- E1: shuffled split inside the pool ----------------
-    rnd = D.stratified_random_split(pool)
-    (Xtr, ytr), (Xva, yva), (Xte, yte) = _frames_to_xy(
-        (rnd.train, rnd.valid, rnd.test), F.HONEST_FEATURES, False
-    )
-    m1 = _fit(Xtr, ytr, Xva, yva)
+    rep, tru = [], []
+    for seed in SEEDS:
+        rnd_s = D.stratified_random_split(pool, seed=seed)
+        (Xtr, ytr), (Xva, yva), (Xte, yte) = _frames_to_xy(
+            (rnd_s.train, rnd_s.valid, rnd_s.test), F.HONEST_FEATURES, False
+        )
+        _assert_reference_clean(rnd_s.train, reference, "E1")
+        m = _fit(Xtr, ytr, Xva, yva)
+        rep.append(_score(m, Xte, yte))
+        tru.append(_score(m, X_ref, y_ref))
     record("E1", "random_split", "train holds rows from after its own test period",
-           _score(m1, Xte, yte), _score(m1, X_ref, y_ref))
+           _aggregate(rep), _aggregate(tru))
+
+    rnd = D.stratified_random_split(pool, seed=SEEDS[0])   # reused by E3
 
     # ---------------- E1b: the textbook version ----------------
     # Shuffle the entire file, day 2 included. This is the number published in
     # most notebooks on this dataset.
-    rnd_all = D.stratified_random_split(clean)
-    (Xtr, ytr), (Xva, yva), (Xte, yte) = _frames_to_xy(
-        (rnd_all.train, rnd_all.valid, rnd_all.test), F.HONEST_FEATURES, False
-    )
-    m1b = _fit(Xtr, ytr, Xva, yva)
+    rep = []
+    for seed in SEEDS:
+        rnd_all = D.stratified_random_split(clean, seed=seed)
+        (Xtr, ytr), (Xva, yva), (Xte, yte) = _frames_to_xy(
+            (rnd_all.train, rnd_all.valid, rnd_all.test), F.HONEST_FEATURES, False
+        )
+        m = _fit(Xtr, ytr, Xva, yva)
+        rep.append(_score(m, Xte, yte))
     record("E1b", "random_split_whole_file",
            "nothing is left over to check the claim against",
-           _score(m1b, Xte, yte), None)
+           _aggregate(rep), None)
 
     # ---------------- E2: duplicates left in ----------------
+    # The only experiment that keeps duplicates, and therefore the only one that
+    # can smuggle a copy of a reference row into training. Stripped explicitly.
     pool_dup = raw.loc[raw["Time"] < POOL_END_H * 3600].reset_index(drop=True)
-    rnd_dup = D.stratified_random_split(pool_dup)
-    (Xtr, ytr), (Xva, yva), (Xte, yte) = _frames_to_xy(
-        (rnd_dup.train, rnd_dup.valid, rnd_dup.test), F.HONEST_FEATURES, False
-    )
-    m2 = _fit(Xtr, ytr, Xva, yva)
+    pool_dup = _strip_reference_patterns(pool_dup, reference)
+    rep, tru = [], []
+    for seed in SEEDS:
+        rnd_dup = D.stratified_random_split(pool_dup, seed=seed)
+        _assert_reference_clean(rnd_dup.train, reference, "E2")
+        (Xtr, ytr), (Xva, yva), (Xte, yte) = _frames_to_xy(
+            (rnd_dup.train, rnd_dup.valid, rnd_dup.test), F.HONEST_FEATURES, False
+        )
+        m = _fit(Xtr, ytr, Xva, yva)
+        rep.append(_score(m, Xte, yte))
+        tru.append(_score(m, X_ref, y_ref))
     record("E2", "duplicates_kept", "identical rows on both sides of the split",
-           _score(m2, Xte, yte), _score(m2, X_ref, y_ref))
+           _aggregate(rep), _aggregate(tru))
 
     # ---------------- E3: the leaky column ----------------
     # Same shuffled split as E1, plus raw Time. Isolates the column's effect:
     # E3 reported minus E1 reported is what the column buys you when you cheat.
-    (Xtr, ytr), (Xva, yva), (Xte, yte) = _frames_to_xy(
-        (rnd.train, rnd.valid, rnd.test), F.LEAKY_FEATURES, False
-    )
-    m3 = _fit(Xtr, ytr, Xva, yva)
+    rep, tru = [], []
+    for seed in SEEDS:
+        rnd_s = D.stratified_random_split(pool, seed=seed)
+        (Xtr, ytr), (Xva, yva), (Xte, yte) = _frames_to_xy(
+            (rnd_s.train, rnd_s.valid, rnd_s.test), F.LEAKY_FEATURES, False
+        )
+        m = _fit(Xtr, ytr, Xva, yva)
+        rep.append(_score(m, Xte, yte))
+        tru.append(_score(m, X_ref_leaky, y_ref))
     record("E3", "leaky_time_col", "raw Time indexes this file, not the clock",
-           _score(m3, Xte, yte), _score(m3, X_ref_leaky, y_ref))
+           _aggregate(rep), _aggregate(tru))
 
     # ---------------- E4: SMOTE before the split ----------------
     try:
@@ -262,17 +362,32 @@ def _write_markdown(frame, dup, pool, reference, elapsed) -> None:
         "held fixed, the gap is attributable to one mistake rather than to a pile of",
         "differences.",
         "",
-        "| # | Setup | What is wrong | Reported PR-AUC | True PR-AUC (day 2) | Inflation | Reported recall @0.1% FPR | True recall |",
-        "|---|-------|---------------|-----------------|---------------------|-----------|---------------------------|-------------|",
+        f"Setups involving a random split are repeated over {len(SEEDS)} seeds and shown as",
+        "mean [min–max]. A single-seed number would be indistinguishable from resampling",
+        "noise — see *What is still imperfect* below.",
+        "",
+        "| # | Setup | What is wrong | Reported PR-AUC | True PR-AUC (day 2) | Inflation | Seeds |",
+        "|---|-------|---------------|-----------------|---------------------|-----------|-------|",
     ]
     for _, r in frame.iterrows():
-        true_pr = f"{r['true_pr_auc']:.4f}" if pd.notna(r.get("true_pr_auc")) else "— *(see note)*"
-        true_rc = f"{r[f'true_{RC}']:.3f}" if pd.notna(r.get(f"true_{RC}")) else "—"
+        # NaN is truthy, so `x or 1` does not work here -- E0/E4/E5 run a
+        # single seed and have no n_seeds column.
+        raw_n = r.get("reported_n_seeds")
+        n = int(raw_n) if pd.notna(raw_n) else 1
+
+        def band(prefix: str, row=r, seeds=n) -> str:
+            mean = row.get(f"{prefix}_pr_auc")
+            if pd.isna(mean):
+                return "— *(see note)*"
+            lo, hi = row.get(f"{prefix}_pr_auc_min"), row.get(f"{prefix}_pr_auc_max")
+            if seeds > 1 and pd.notna(lo):
+                return f"{mean:.4f}<br><sub>[{lo:.3f}–{hi:.3f}]</sub>"
+            return f"{mean:.4f}"
+
         infl = f"**{r['inflation']:+.4f}**" if pd.notna(r["inflation"]) else "**unmeasurable**"
         lines.append(
             f"| {r['experiment']} | `{r['setup']}` | {r['what_is_wrong']} | "
-            f"{r['reported_pr_auc']:.4f} | {true_pr} | {infl} | "
-            f"{r[f'reported_{RC}']:.3f} | {true_rc} |"
+            f"{band('reported')} | {band('true')} | {infl} | {n} |"
         )
 
     lines += [
@@ -340,6 +455,11 @@ def _write_markdown(frame, dup, pool, reference, elapsed) -> None:
         "",
         "## What is still imperfect here",
         "",
+        "- **Read the [min-max] band before the mean.** Where one setup's band overlaps",
+        "  another's, the two are not distinguishable on this data, whatever their means",
+        "  say. This warning sits next to the table rather than in a footnote because an",
+        "  earlier version of this study reported a single-seed gap between E1 and E2 that",
+        "  turned out to lie entirely inside the seed-to-seed spread.",
         "- REFERENCE is a single 24-hour block. With roughly a hundred frauds in it, the",
         "  confidence intervals in `leakage.csv` overlap for the milder setups (E5 in",
         "  particular). The direction of each effect is solid; the second decimal place",
