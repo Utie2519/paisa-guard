@@ -1,0 +1,4 @@
+# Only needed to reproduce the leakage experiments (not needed to run the app).
+-r requirements.txt
+imbalanced-learn>=0.12
+pytest>=8.0

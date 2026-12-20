@@ -1,0 +1,17 @@
+# data is downloaded, never committed (see scripts/download_data.py)
+data/*
+!data/.gitkeep
+# model artifacts are rebuilt by scripts/train.py
+artifacts/*
+!artifacts/.gitkeep
+# generated reports are rebuilt by scripts/evaluate.py, but we DO commit the
+# markdown tables so the README numbers are reviewable without running anything
+reports/*.csv
+reports/*.pkl
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+.DS_Store
+.streamlit/secrets.toml
