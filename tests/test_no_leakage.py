@@ -139,8 +139,10 @@ def test_threshold_is_chosen_without_seeing_test():
     that a future refactor passing test arrays in here is an obvious diff."""
     import inspect
 
-    params = inspect.signature(M.pick_threshold).parameters
-    assert list(params) == ["y_true", "probs", "amounts", "cost"]
+    params = list(inspect.signature(M.pick_threshold).parameters)
+    assert params[:4] == ["y_true", "probs", "amounts", "cost"]
+    # sample_weight is permitted; anything named like a test split is not.
+    assert not any("test" in name for name in params)
 
 
 def test_recall_at_fpr_respects_its_budget():

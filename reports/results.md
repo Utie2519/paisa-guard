@@ -25,7 +25,7 @@ flat 500.
 |--------|--------------------|
 | Refund all fraud, block nobody | 2,248 |
 | Block every transaction | 14,849,000 |
-| **Model at the chosen threshold** | **478** |
+| **Model at the chosen threshold** | **1,069** |
 
 ## Headline, stated carefully
 

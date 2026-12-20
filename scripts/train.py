@@ -169,22 +169,45 @@ def main() -> int:
 
     # A small, committed sample so the app can run its simulator without the
     # 144 MB file. Stratified to keep enough frauds to be interesting.
-    sample = _demo_sample(split.test, n_genuine=4000)
+    sample, genuine_weight = _demo_sample(split.test, n_genuine=4000)
     sample.to_parquet(ARTIFACTS / "demo_sample.parquet", index=False)
+    metadata["demo_sample"] = {
+        "rows": int(len(sample)),
+        "frauds": int(sample[D.LABEL].sum()),
+        "genuine_weight": genuine_weight,
+        "note": (
+            "Every fraud in test plus a random slice of genuine rows. Each sampled "
+            "genuine row stands for genuine_weight real ones; the app passes that as "
+            "sample_weight so the cost curve reflects the true 0.17% prevalence "
+            "rather than the sample's enriched rate."
+        ),
+    }
+    (ARTIFACTS / "metadata.json").write_text(json.dumps(metadata, indent=2, default=float))
 
     _write_results_markdown(results, metadata)
     print(f"\n[train] wrote artifacts/ and reports/results.md in {time.time() - t0:.0f}s")
     return 0
 
 
-def _demo_sample(test: pd.DataFrame, n_genuine: int = 4000) -> pd.DataFrame:
-    """Rows the deployed app samples from. Test-set rows only, so the demo
-    shows the model on data it has never seen."""
+def _demo_sample(test: pd.DataFrame, n_genuine: int = 4000) -> tuple[pd.DataFrame, float]:
+    """Rows the deployed app samples from, plus the weight that undoes the
+    enrichment.
+
+    Test-set rows only, so the demo shows the model on data it has never seen.
+    All frauds are kept (there are only a hundred or so, and a demo with three
+    frauds in it is not a demo), which deliberately enriches the sample. The
+    returned weight is how many real genuine transactions each sampled genuine
+    row stands for -- without it, every cost figure in the app is computed at
+    roughly six times the true fraud rate.
+    """
     fraud = test[test[D.LABEL] == 1]
-    genuine = test[test[D.LABEL] == 0].sample(
-        n=min(n_genuine, int((test[D.LABEL] == 0).sum())), random_state=42
-    )
-    return pd.concat([fraud, genuine]).sample(frac=1.0, random_state=42).reset_index(drop=True)
+    n_genuine_total = int((test[D.LABEL] == 0).sum())
+    take = min(n_genuine, n_genuine_total)
+    genuine = test[test[D.LABEL] == 0].sample(n=take, random_state=42)
+
+    weight = n_genuine_total / take if take else 1.0
+    combined = pd.concat([fraud, genuine]).sample(frac=1.0, random_state=42).reset_index(drop=True)
+    return combined, float(weight)
 
 
 def _write_results_markdown(results: pd.DataFrame, metadata: dict) -> None:
